@@ -125,3 +125,28 @@ describe('SonosToMqtt smoke test', () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 200))
   })
 })
+
+describe('SonosToMqtt enqueuedMetadata', () => {
+  const metadataFor = (data: Record<string, unknown>) => {
+    const updateState = vi.fn()
+    const update = (SonosToMqtt.prototype as any).updateStateWithAv
+    update.call({ updateState }, 'uuid', { CurrentTrackMetaData: {}, NumberOfTracks: 1, CurrentTrack: 1, ...data })
+    return updateState.mock.calls[0][1].enqueuedMetadata
+  }
+
+  it('uses the transport metadata if it has a title', () => {
+    const result = metadataFor({
+      AVTransportURIMetaData: { Title: 'Radio stream' },
+      EnqueuedTransportURIMetaData: { Title: 'Old playlist' },
+    })
+    expect(result).toEqual({ Title: 'Radio stream', QueueLength: 1, QueuePosition: 1 })
+  })
+
+  it('falls back to the enqueued metadata', () => {
+    const result = metadataFor({
+      AVTransportURIMetaData: '',
+      EnqueuedTransportURIMetaData: { Title: 'Playlist' },
+    })
+    expect(result).toEqual({ Title: 'Playlist', QueueLength: 1, QueuePosition: 1 })
+  })
+})

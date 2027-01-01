@@ -289,8 +289,12 @@ export class SonosToMqtt {
    */
   private updateStateWithAv(uuid: string, data: AVTransportServiceEvent): void {
     if (typeof data.CurrentTrackMetaData === 'object') {
-      const enqueuedMetadata = typeof data.EnqueuedTransportURIMetaData === 'object'
-      ? { ...data.EnqueuedTransportURIMetaData, QueueLength: data.NumberOfTracks, QueuePosition: data.CurrentTrack }
+      // Metadata of the current transport (e.g. the title of a radio stream) wins, if it has a title.
+      const transportMetadata = typeof data.AVTransportURIMetaData === 'object' && data.AVTransportURIMetaData.Title
+      ? data.AVTransportURIMetaData
+      : data.EnqueuedTransportURIMetaData;
+      const enqueuedMetadata = typeof transportMetadata === 'object'
+      ? { ...transportMetadata, QueueLength: data.NumberOfTracks, QueuePosition: data.CurrentTrack }
       : { QueueLength: data.NumberOfTracks, QueuePosition: data.CurrentTrack };
       const update = {
         currentTrack: data.CurrentTrackMetaData,
