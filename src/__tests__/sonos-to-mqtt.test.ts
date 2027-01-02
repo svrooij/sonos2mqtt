@@ -7,6 +7,8 @@ vi.mock('@svrooij/sonos', () => {
   const mockDevice = {
     Uuid: 'RINCON_TEST0000000001400',
     Name: 'Test Speaker',
+    Host: '192.168.1.100',
+    Port: 1400,
     GroupName: 'Test Speaker',
     Volume: 20,
     CurrentTrackUri: undefined as string | undefined,
@@ -58,6 +60,8 @@ describe('SonosToMqtt smoke test', () => {
   let port: number
 
   beforeEach(async () => {
+    // No battery by default, and never do real requests from tests
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('<ZPSupportInfo></ZPSupportInfo>')))
     broker = await Aedes.createBroker()
     server = createServer(broker.handle)
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -65,6 +69,7 @@ describe('SonosToMqtt smoke test', () => {
   })
 
   afterEach(async () => {
+    vi.unstubAllGlobals()
     await new Promise<void>((resolve) => {
       broker.close(() => server.close(() => resolve()))
     })
@@ -122,6 +127,35 @@ describe('SonosToMqtt smoke test', () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 200))
 
     expect(() => app.stop()).not.toThrow()
+    await new Promise<void>((resolve) => setTimeout(resolve, 200))
+  })
+
+  it('publishes the battery status of a portable speaker', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(
+      '<ZPSupportInfo><LocalBatteryStatus><Data name="Level">85</Data><Data name="PowerSource">BATTERY</Data></LocalBatteryStatus></ZPSupportInfo>'
+    )))
+    const published: Record<string, string> = {}
+    broker.on('publish', (packet) => { published[packet.topic] = packet.payload.toString() })
+
+    const app = new SonosToMqtt({
+      mqtt: `mqtt://127.0.0.1:${port}`,
+      prefix: 'sonos-test',
+      wait: 1,
+      distinct: true,
+      device: '192.168.1.100',
+      discovery: false,
+      log: 'warning',
+      friendlynames: 'name',
+    })
+    await app.start()
+
+    const expected = { Level: 85, PowerSource: 'BATTERY', PowerConnected: false }
+    await vi.waitFor(() => {
+      expect(JSON.parse(published['sonos-test/RINCON_TEST0000000001400']).battery).toEqual(expected)
+      expect(JSON.parse(published['sonos-test/status/test-speaker/battery'])).toEqual(expected)
+    }, { timeout: 3000 })
+
+    app.stop()
     await new Promise<void>((resolve) => setTimeout(resolve, 200))
   })
 })

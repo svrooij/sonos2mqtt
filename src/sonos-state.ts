@@ -1,4 +1,5 @@
 import { Track, ChannelValue, ExtendedTransportState, Repeat } from '@svrooij/sonos/lib/models'
+import { BatteryStatus } from './battery-status'
 /**
  * Object that keeps the state of each device,
  * this is what is changed by the events and published to mqtt as a full object.
@@ -30,10 +31,11 @@ export interface SonosState extends SonosStateBase {
   shuffle: boolean;
   repeat: Repeat;
   alarmRunning: boolean;
+  battery?: BatteryStatus;
 }
 
 interface SonosStateBase {
-  [key: string]: string | boolean | number | Track | ChannelValue<number> | ChannelValue<boolean> | ExtendedTransportState | PositionInfo | TrackWithQueueInfo | Member[] | undefined;
+  [key: string]: string | boolean | number | Track | ChannelValue<number> | ChannelValue<boolean> | ExtendedTransportState | PositionInfo | TrackWithQueueInfo | Member[] | BatteryStatus | undefined;
 }
 
 interface PositionInfo {

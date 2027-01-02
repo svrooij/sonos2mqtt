@@ -82,6 +82,24 @@ Topic: `sonos/RINCON_000E5000000001400` this message is **retained**.
 }
 ```
 
+### Battery status
+
+Portable speakers (like the Roam and Move) also have a `battery` property in the status message. It's refreshed every 5 minutes. Speakers without a battery don't have this property.
+
+```json
+{
+  "battery" : {
+    "Level" : 85,
+    "PowerSource" : "SONOS_CHARGING_RING",
+    "PowerConnected" : true,
+    "Health" : "GREEN",
+    "Temperature" : "NORMAL"
+  }
+}
+```
+
+`PowerConnected` is `false` when `PowerSource` is `BATTERY`. If a speaker cannot be reached (asleep or out of range), the last known values are kept. With `--discovery` enabled the names start with a lowercase letter (`level`, `powerConnected`, ...), like the other properties.
+
 ### Error message
 
 If you tried to execute a command and it failed, you will get a message at `sonos/uuid_of_speaker/error` that looks like:
@@ -176,6 +194,7 @@ This application also supports sending several splitted messages. You will need 
 |`muted`|boolean for muted status|`true` / `false`|
 |`state`|Current playback state|`PLAYING` / `PAUSED` / `STOPPED`|
 |`volume`|Current volume of player|number between 0 and 100|
+|`battery`|Json with [battery status](#battery-status), portable speakers only|`{"Level":85,"PowerConnected":false,...}`|
 
 ## Homeassistant auto-discovery
 
