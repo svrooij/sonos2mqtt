@@ -9,6 +9,7 @@ import { SonosCommandMapping } from './sonos-command-mapping';
 import { SonosState } from './sonos-state';
 import { SonosCommands } from './sonos-commands';
 import { HaAutoDiscovery } from './ha-discovery';
+import { getBatteryStatus } from './battery-status';
 
 export class SonosToMqtt {
   private readonly sonosManager: SonosManager;
@@ -17,6 +18,9 @@ export class SonosToMqtt {
   private readonly states: Array<Partial<SonosState>> = [];
   private readonly positionTimers: {[key: string]: NodeJS.Timeout} = {};
   private readonly stateTimers: {[key: string]: NodeJS.Timeout} = {};
+  private readonly batteryTimers: {[key: string]: NodeJS.Timeout} = {};
+  private readonly batteryPollInterval = 5 * 60 * 1000;
+  private stopped = false;
   private previousTvVolume?: number;
   private readonly _soundbarTrackUri = 'x-sonos-htastream:RINCON_'
   constructor(private config: Config) {
@@ -58,6 +62,8 @@ export class SonosToMqtt {
   }
 
   stop(): void {
+    this.stopped = true;
+    Object.values(this.batteryTimers).forEach(t => clearTimeout(t));
     this.mqtt.publishStatus('1');
     this.mqtt.close();
     this.sonosManager.Devices.forEach(d => {
@@ -144,6 +150,7 @@ export class SonosToMqtt {
       const deviceDescription = await d.GetDeviceDescription();
       this.states.push({uuid: d.Uuid, model: deviceDescription.modelName, name: d.Name, groupName: d.GroupName, coordinatorUuid: d.Coordinator.Uuid})
       this.updateMembers(d);
+      this.periodicallyUpdateBattery(d);
       d.Events.on(SonosEvents.AVTransport, (data) => {
         this.updateStateWithAv(d.Uuid, data);
         this.mqtt.publish(`status/${this.topicId(d.Name, d.Uuid)}/avtransport`, data, { qos: 0, retain: true })
@@ -251,6 +258,31 @@ export class SonosToMqtt {
       this.positionTimers[device.Uuid] = setTimeout(() => {
         return this.periodicallyUpdatePosition(device);
       }, 30000)
+    }
+  }
+
+  /**
+   * Poll the battery status, speakers without a battery are only asked once.
+   */
+  private async periodicallyUpdateBattery(device: SonosDevice): Promise<void> {
+    try {
+      const battery = await getBatteryStatus(device.Host, device.Port);
+      if (battery === undefined || this.stopped) return;
+
+      const current = this.states.find(s => s.uuid === device.Uuid)?.battery;
+      if (JSON.stringify(battery) !== JSON.stringify(current)) {
+        this.updateState(device.Uuid, { battery });
+        if (this.config.distinct === true) {
+          this.mqtt.publish(`status/${this.topicId(device.Name, device.Uuid)}/battery`, battery, { qos: 0, retain: true })
+        }
+      }
+    } catch (err) {
+      // Portable speakers can be asleep or out of range, so just try again later.
+      this.log.debug('Could not get battery status for {uuid} {error}', device.Uuid, err)
+    }
+
+    if (!this.stopped) {
+      this.batteryTimers[device.Uuid] = setTimeout(() => this.periodicallyUpdateBattery(device), this.batteryPollInterval);
     }
   }
 
